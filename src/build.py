@@ -16,27 +16,38 @@ from pathlib import Path
 from urllib.request import urlretrieve
 from os import remove as remove_file
 from os import chdir, environ
-from os import system as os_shell
 from json import dumps as json_dumps
+from subprocess import run as subprocess_run
 from sys import exit as sys_exit
+from datetime import datetime
+from zipfile import ZipFile, ZIP_DEFLATED
 
+from anybadge import Badge
 from netaddr import IPNetwork, cidr_merge, IPSet
 from mmdb_writer import MMDBWriter
 from peeringdb import resource
 from peeringdb.client import Client as PeeringDBClient
 
-# main switches
-IPv4 = True
-IPv6 = True
-PROGRESS = False  # enable for debugging
-REFRESH_DATA = True
-MMDB = True
-JSON = True
+def _env_bool(name: str, default: bool) -> bool:
+    val = environ.get(name)
+    if val is None:
+        return default
 
-OUT_DIR = Path('/var/local/geoip')
+    return val.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+# main switches
+IPv4 = _env_bool('GEOIP_IPV4', True)
+IPv6 = _env_bool('GEOIP_IPV6', True)
+PROGRESS = _env_bool('GEOIP_PROGRESS', False)  # enable for debugging
+REFRESH_DATA = _env_bool('GEOIP_REFRESH', True)
+MMDB = _env_bool('GEOIP_MMDB', True)
+JSON = _env_bool('GEOIP_JSON', True)
+
+OUT_DIR = Path(environ.get('GEOIP_OUT_DIR', '/var/local/geoip'))
 
 # you may not need to modify those
-WORK_DIR = Path(f"{environ['HOME']}/.local/cache/geoip-asn")
+WORK_DIR = Path(environ.get('GEOIP_WORK_DIR', f"{environ['HOME']}/.local/cache/geoip-asn"))
 STATUS_INTERVAL = 10_000
 DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DESCRIPTION = 'OXL ASN Database - geoip.oxl.app (BSD 3-Clause License)'
@@ -263,7 +274,7 @@ def cleanup():
 
 if REFRESH_DATA or (not PDB_FILE.is_file() or PDB_FILE.stat().st_size < 10_000_000):
     print('\n### SYNCING PEERINGDB ###')
-    if os_shell('peeringdb sync -q') != 0:
+    if subprocess_run(['peeringdb', 'sync', '-q']).returncode != 0:
         print('FAILED TO SYNC PEERINGDB')
         sys_exit(1)
 
@@ -430,5 +441,15 @@ if IPv6:
         with open(DUMP_FILE_IP6_JSON_SMALL, 'w', encoding='utf-8') as f:
             f.write(json_dumps(json_ip6_small))
             del json_ip6_small
+
+print('\n### WRITING BADGE ###')
+badge = Badge('updated', datetime.now().strftime('%Y-%m-%d'), default_color='green')
+badge.write_badge(str(OUT_DIR / 'updated.svg'), overwrite=True)
+
+print('\n### ZIPPING ###')
+for _file in sorted(OUT_DIR.iterdir()):
+    if _file.is_file() and _file.suffix in ('.mmdb', '.json'):
+        with ZipFile(f'{_file}.zip', 'w', ZIP_DEFLATED) as _zip:
+            _zip.write(_file, arcname=_file.name)
 
 print('\n### DONE ###')
