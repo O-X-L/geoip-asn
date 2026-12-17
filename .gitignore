@@ -3,3 +3,6 @@ peeringdb.sqlite3
 *.mmdb
 *.csv
 *.zip
+/output/
+/cache/
+/.idea/
