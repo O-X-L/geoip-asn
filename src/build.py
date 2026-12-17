@@ -274,7 +274,7 @@ def cleanup():
 
 if REFRESH_DATA or (not PDB_FILE.is_file() or PDB_FILE.stat().st_size < 10_000_000):
     print('\n### SYNCING PEERINGDB ###')
-    if subprocess_run(['peeringdb', 'sync', '-q']).returncode != 0:
+    if subprocess_run(['peeringdb', 'sync', '-q'], check=False).returncode != 0:
         print('FAILED TO SYNC PEERINGDB')
         sys_exit(1)
 
