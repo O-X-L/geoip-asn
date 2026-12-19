@@ -4,6 +4,7 @@
 
 from json import loads as json_loads
 from pathlib import Path
+from os import environ
 
 import maxminddb
 from waitress import serve
@@ -81,4 +82,8 @@ if __name__ == '__main__':
     with open(ASN_JSON_FILE, 'r', encoding='utf-8') as f:
         ASN_DATA = json_loads(f.read())
 
-    serve(app, host='127.0.0.1', port=8000)
+    serve(
+        app,
+        host=environ.get('GEOIP_API_HOST', '127.0.0.1'),
+        port=int(environ.get('GEOIP_API_PORT', '10000')),
+    )
