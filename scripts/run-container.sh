@@ -41,7 +41,7 @@ echo "### RUNNING BUILD ###"
 # pass through any extra env-vars so the build can be tweaked
 # (e.g. GEOIP_IPV6=0 GEOIP_JSON=0 GEOIP_REFRESH=1 GEOIP_PROGRESS=1 scripts/run-container.sh)
 # shellcheck disable=SC2086
-"${CONTAINER_ENGINE}" run --name "${CONTAINER}" ${CONTAINER_ENGINE_ARGS} \
+"${CONTAINER_ENGINE}" run --name "${CONTAINER}" --log-driver=none ${CONTAINER_ENGINE_ARGS} \
     --user "$(id -u):$(id -g)" \
     -e "GEOIP_REFRESH=${GEOIP_REFRESH:-0}" \
     -e "GEOIP_PROGRESS=${GEOIP_PROGRESS:-0}" \
