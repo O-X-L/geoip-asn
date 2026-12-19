@@ -22,7 +22,7 @@ swagger_template = template = {
     "contact": {
       "responsibleOrganization": "OXL IT Services",
       "responsibleDeveloper": "Pascal Rath",
-      "email": "geoip@oxl.at",
+      "email": "contact+geoip@oxl.at",
       "url": "https://www.OXL.at",
     },
     "termsOfService": "http://github.com/O-X-L/geoip-asn",

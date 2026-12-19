@@ -6,3 +6,4 @@ peeringdb.sqlite3
 /output/
 /cache/
 /.idea/
+.coverage
