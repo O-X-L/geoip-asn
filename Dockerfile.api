@@ -15,8 +15,6 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-COPY src/api/requirements.txt /app/requirements.txt
-
 COPY src/api /app
 
 # tini as PID 1 so SIGTERM is forwarded to the API
@@ -30,6 +28,7 @@ RUN useradd --create-home --shell /usr/sbin/nologin --uid $UID --user-group geoi
 
 USER geoip
 
+COPY src/api/requirements.txt /app/requirements.txt
 RUN pip install --user -r /app/requirements.txt
 
 EXPOSE 10000

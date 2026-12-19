@@ -16,8 +16,6 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-COPY requirements.txt /app/requirements.txt
-
 COPY src/build.py /app/build.py
 
 # tini as PID 1 so SIGINT/SIGTERM are forwarded to the build and Ctrl+C works
@@ -33,6 +31,7 @@ RUN useradd --create-home --shell /usr/sbin/nologin --uid $UID --user-group geoi
 
 USER geoip
 
+COPY requirements.txt /app/requirements.txt
 RUN pip install --user -r /app/requirements.txt
 
 ENTRYPOINT ["/usr/bin/tini", "--", "python3", "/app/build.py"]
