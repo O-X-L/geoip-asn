@@ -75,8 +75,7 @@ Note: Databases in MMDB format might be faster and cheaper to query.
 
 ### API
 
-[![API Uptime](https://status.oxl.at/api/v1/endpoints/2--oxl-apis_geoip-db/uptimes/7d/badge.svg
-)](https://status.oxl.at/endpoints/2--oxl-apis_geoip-db)
+[![API Uptime](https://status.oxl.at/api/v1/endpoints/2--oxl-apis_geoip-db/uptimes/30d/badge.svg)](https://status.oxl.at/endpoints/2--oxl-apis_geoip-db)
 
 [Swagger API-Docs](https://geoip.oxl.app/api/docs/)
 
