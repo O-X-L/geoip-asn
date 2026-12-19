@@ -66,22 +66,6 @@ DUMP_FILE_IP4_JSON_SMALL = OUT_DIR / 'asn_ipv4_small.json'
 DUMP_FILE_IP6_JSON_FULL = OUT_DIR / 'asn_ipv6_full.json'
 DUMP_FILE_IP6_JSON_SMALL = OUT_DIR / 'asn_ipv6_small.json'
 
-if not WORK_DIR.is_dir():
-    WORK_DIR.mkdir(parents=True)
-
-chdir(WORK_DIR)
-
-mmdb_ip4_full = MMDBWriter(ip_version=4, description=DESCRIPTION)
-mmdb_ip6_full = MMDBWriter(ip_version=6, description=DESCRIPTION)
-mmdb_ip4_small = MMDBWriter(ip_version=4, description=DESCRIPTION)
-mmdb_ip6_small = MMDBWriter(ip_version=6, description=DESCRIPTION)
-json_all_full = {}
-json_all_small = {}
-json_ip4_full = {}
-json_ip4_small = {}
-json_ip6_full = {}
-json_ip6_small = {}
-
 
 def _empty(v: any) -> any:
     if v is None:
@@ -272,184 +256,202 @@ def cleanup():
         pass
 
 
-if REFRESH_DATA or (not PDB_FILE.is_file() or PDB_FILE.stat().st_size < 10_000_000):
-    print('\n### SYNCING PEERINGDB ###')
-    if subprocess_run(['peeringdb', 'sync', '-q'], check=False).returncode != 0:
-        print('FAILED TO SYNC PEERINGDB')
-        sys_exit(1)
+if __name__ == '__main__':
+    if not WORK_DIR.is_dir():
+        WORK_DIR.mkdir(parents=True)
+
+    chdir(WORK_DIR)
+
+    mmdb_ip4_full = MMDBWriter(ip_version=4, description=DESCRIPTION)
+    mmdb_ip6_full = MMDBWriter(ip_version=6, description=DESCRIPTION)
+    mmdb_ip4_small = MMDBWriter(ip_version=4, description=DESCRIPTION)
+    mmdb_ip6_small = MMDBWriter(ip_version=6, description=DESCRIPTION)
+    json_all_full = {}
+    json_all_small = {}
+    json_ip4_full = {}
+    json_ip4_small = {}
+    json_ip6_full = {}
+    json_ip6_small = {}
 
 
-if REFRESH_DATA or \
-        (IPv4 and not Path(DATA_FILE_IP4).is_file()) or \
-        (IPv6 and not Path(DATA_FILE_IP6).is_file()):
-    print('\n### DOWNLOADING BGP-DATA ###')
-    cleanup()
+    if REFRESH_DATA or (not PDB_FILE.is_file() or PDB_FILE.stat().st_size < 10_000_000):
+        print('\n### SYNCING PEERINGDB ###')
+        if subprocess_run(['peeringdb', 'sync', '-q'], check=False).returncode != 0:
+            print('FAILED TO SYNC PEERINGDB')
+            sys_exit(1)
 
+
+    if REFRESH_DATA or \
+            (IPv4 and not Path(DATA_FILE_IP4).is_file()) or \
+            (IPv6 and not Path(DATA_FILE_IP6).is_file()):
+        print('\n### DOWNLOADING BGP-DATA ###')
+        cleanup()
+
+        if IPv4:
+            urlretrieve(f'{BGP_SOURCE}/data-raw-table', DATA_FILE_IP4)
+
+        if IPv6:
+            urlretrieve(f'{BGP_SOURCE}/ipv6-raw-table', DATA_FILE_IP6)
+
+    pdb = PeeringDBClient()
+    asn_nets = {}
     if IPv4:
-        urlretrieve(f'{BGP_SOURCE}/data-raw-table', DATA_FILE_IP4)
+        c = 0
+        print('\n### PARSING IPv4 ###')
+        with open(DATA_FILE_IP4, 'r', encoding='utf8') as f:
+            for line in f.readlines():
+                if PROGRESS and c % STATUS_INTERVAL == 0:
+                    print('PARSING', c)
+
+                net, asn = line.strip().split('\t')
+                asn = int(asn)
+                if asn not in asn_nets:
+                    asn_nets[asn] = ASN(asn)
+
+                asn_nets[asn].ip4.append(IPNetwork(net))
+                c += 1
+
 
     if IPv6:
-        urlretrieve(f'{BGP_SOURCE}/ipv6-raw-table', DATA_FILE_IP6)
+        c = 0
+        print('\n### PARSING IPv6 ###')
+        with open(DATA_FILE_IP6, 'r', encoding='utf8') as f:
+            for line in f.readlines():
+                if PROGRESS and c % STATUS_INTERVAL == 0:
+                    print('PARSING', c)
 
-pdb = PeeringDBClient()
-asn_nets = {}
-if IPv4:
+                # not tab separated :(
+                net, asn = line.strip().split(' ', 1)
+                asn = asn.strip()
+
+                if not asn.isdigit():
+                    # some bad data
+                    continue
+
+                asn = int(asn)
+
+                if asn not in asn_nets:
+                    asn_nets[asn] = ASN(asn)
+
+                asn_nets[asn].ip6.append(IPNetwork(net))
+                c += 1
+
+    for asn in asn_nets.values():
+        asn.summarize_networks()
+
+    print('\n### ADDING ###')
+    logging.getLogger('mmdb_writer').setLevel(logging.WARNING)
     c = 0
-    print('\n### PARSING IPv4 ###')
-    with open(DATA_FILE_IP4, 'r', encoding='utf8') as f:
-        for line in f.readlines():
-            if PROGRESS and c % STATUS_INTERVAL == 0:
-                print('PARSING', c)
+    for asn, data in asn_nets.items():
+        if PROGRESS and c % STATUS_INTERVAL == 0:
+            print('ADDING', c)
 
-            net, asn = line.strip().split('\t')
-            asn = int(asn)
-            if asn not in asn_nets:
-                asn_nets[asn] = ASN(asn)
+        # add additional ASN info below
+        dump_ip_count = {
+            'ipv4_count': data.ip4_count,
+            'ipv6_count': data.ip6_count,
+        }
+        dump_full_data = {
+            **dump_ip_count,
+            'organization': data.organization,
+            'info': data.info,
+            'contacts': data.contacts,
+        }
+        dump_small_data = {
+            **dump_ip_count,
+            'organization': data.organization_small,
+            'info': data.info_small,
+            'contacts': data.contacts_small,
+        }
+        dump_mmdb_full = {'asn': asn, **dump_full_data}
+        dump_mmdb_small = {'asn': asn, **dump_small_data}
+        if IPv4:
+            if MMDB:
+                mmdb_ip4_full.insert_network(data.ip4_ipset, dump_mmdb_full)
+                mmdb_ip4_small.insert_network(data.ip4_ipset, dump_mmdb_small)
 
-            asn_nets[asn].ip4.append(IPNetwork(net))
-            c += 1
+            if JSON:
+                json_ip4_full[asn] = {'ipv4': serialize_nets(data.ip4), **dump_full_data}
+                json_ip4_small[asn] = {'ipv4': serialize_nets(data.ip4), **dump_small_data}
 
+        if IPv6:
+            if MMDB:
+                mmdb_ip6_full.insert_network(data.ip6_ipset, dump_mmdb_full)
+                mmdb_ip6_small.insert_network(data.ip6_ipset, dump_mmdb_small)
 
-if IPv6:
-    c = 0
-    print('\n### PARSING IPv6 ###')
-    with open(DATA_FILE_IP6, 'r', encoding='utf8') as f:
-        for line in f.readlines():
-            if PROGRESS and c % STATUS_INTERVAL == 0:
-                print('PARSING', c)
+            if JSON:
+                json_ip6_full[asn] = {'ipv6': serialize_nets(data.ip6), **dump_full_data}
+                json_ip6_small[asn] = {'ipv6': serialize_nets(data.ip6), **dump_small_data}
 
-            # not tab separated :(
-            net, asn = line.strip().split(' ', 1)
-            asn = asn.strip()
+        if IPv4 and IPv6 and JSON:
+            json_all_full[asn] = {
+                'ipv4': json_ip4_small[asn]['ipv4'],
+                'ipv6': json_ip6_small[asn]['ipv6'],
+                **dump_full_data,
+            }
+            json_all_small[asn] = {
+                'ipv4': json_ip4_small[asn]['ipv4'],
+                'ipv6': json_ip6_small[asn]['ipv6'],
+                **dump_small_data,
+            }
 
-            if not asn.isdigit():
-                # some bad data
-                continue
+        c += 1
 
-            asn = int(asn)
-
-            if asn not in asn_nets:
-                asn_nets[asn] = ASN(asn)
-
-            asn_nets[asn].ip6.append(IPNetwork(net))
-            c += 1
-
-for asn in asn_nets.values():
-    asn.summarize_networks()
-
-print('\n### ADDING ###')
-logging.getLogger('mmdb_writer').setLevel(logging.WARNING)
-c = 0
-for asn, data in asn_nets.items():
-    if PROGRESS and c % STATUS_INTERVAL == 0:
-        print('ADDING', c)
-
-    # add additional ASN info below
-    dump_ip_count = {
-        'ipv4_count': data.ip4_count,
-        'ipv6_count': data.ip6_count,
-    }
-    dump_full_data = {
-        **dump_ip_count,
-        'organization': data.organization,
-        'info': data.info,
-        'contacts': data.contacts,
-    }
-    dump_small_data = {
-        **dump_ip_count,
-        'organization': data.organization_small,
-        'info': data.info_small,
-        'contacts': data.contacts_small,
-    }
-    dump_mmdb_full = {'asn': asn, **dump_full_data}
-    dump_mmdb_small = {'asn': asn, **dump_small_data}
-    if IPv4:
-        if MMDB:
-            mmdb_ip4_full.insert_network(data.ip4_ipset, dump_mmdb_full)
-            mmdb_ip4_small.insert_network(data.ip4_ipset, dump_mmdb_small)
-
-        if JSON:
-            json_ip4_full[asn] = {'ipv4': serialize_nets(data.ip4), **dump_full_data}
-            json_ip4_small[asn] = {'ipv4': serialize_nets(data.ip4), **dump_small_data}
-
-    if IPv6:
-        if MMDB:
-            mmdb_ip6_full.insert_network(data.ip6_ipset, dump_mmdb_full)
-            mmdb_ip6_small.insert_network(data.ip6_ipset, dump_mmdb_small)
-
-        if JSON:
-            json_ip6_full[asn] = {'ipv6': serialize_nets(data.ip6), **dump_full_data}
-            json_ip6_small[asn] = {'ipv6': serialize_nets(data.ip6), **dump_small_data}
+    print('\n### WRITING ###')
 
     if IPv4 and IPv6 and JSON:
-        json_all_full[asn] = {
-            'ipv4': json_ip4_small[asn]['ipv4'],
-            'ipv6': json_ip6_small[asn]['ipv6'],
-            **dump_full_data,
-        }
-        json_all_small[asn] = {
-            'ipv4': json_ip4_small[asn]['ipv4'],
-            'ipv6': json_ip6_small[asn]['ipv6'],
-            **dump_small_data,
-        }
+        with open(DUMP_FILE_ALL_JSON_FULL, 'w', encoding='utf-8') as f:
+            f.write(json_dumps(json_all_full))
 
-    c += 1
+        with open(DUMP_FILE_ALL_JSON_SMALL, 'w', encoding='utf-8') as f:
+            f.write(json_dumps(json_all_small))
 
-print('\n### WRITING ###')
+    if IPv4:
+        if MMDB:
+            clean_file(DUMP_FILE_IP4_MMDB_FULL)
+            mmdb_ip4_full.to_db_file(str(DUMP_FILE_IP4_MMDB_FULL))
+            del mmdb_ip4_full
 
-if IPv4 and IPv6 and JSON:
-    with open(DUMP_FILE_ALL_JSON_FULL, 'w', encoding='utf-8') as f:
-        f.write(json_dumps(json_all_full))
+            clean_file(DUMP_FILE_IP4_MMDB_SMALL)
+            mmdb_ip4_small.to_db_file(str(DUMP_FILE_IP4_MMDB_SMALL))
+            del mmdb_ip4_small
 
-    with open(DUMP_FILE_ALL_JSON_SMALL, 'w', encoding='utf-8') as f:
-        f.write(json_dumps(json_all_small))
+        if JSON:
+            with open(DUMP_FILE_IP4_JSON_FULL, 'w', encoding='utf-8') as f:
+                f.write(json_dumps(json_ip4_full))
+                del json_ip4_full
 
-if IPv4:
-    if MMDB:
-        clean_file(DUMP_FILE_IP4_MMDB_FULL)
-        mmdb_ip4_full.to_db_file(str(DUMP_FILE_IP4_MMDB_FULL))
-        del mmdb_ip4_full
+            with open(DUMP_FILE_IP4_JSON_SMALL, 'w', encoding='utf-8') as f:
+                f.write(json_dumps(json_ip4_small))
+                del json_ip4_small
 
-        clean_file(DUMP_FILE_IP4_MMDB_SMALL)
-        mmdb_ip4_small.to_db_file(str(DUMP_FILE_IP4_MMDB_SMALL))
-        del mmdb_ip4_small
+    if IPv6:
+        if MMDB:
+            clean_file(DUMP_FILE_IP6_MMDB_FULL)
+            mmdb_ip6_full.to_db_file(str(DUMP_FILE_IP6_MMDB_FULL))
+            del mmdb_ip6_full
 
-    if JSON:
-        with open(DUMP_FILE_IP4_JSON_FULL, 'w', encoding='utf-8') as f:
-            f.write(json_dumps(json_ip4_full))
-            del json_ip4_full
+            clean_file(DUMP_FILE_IP6_MMDB_SMALL)
+            mmdb_ip6_small.to_db_file(str(DUMP_FILE_IP6_MMDB_SMALL))
+            del mmdb_ip6_small
 
-        with open(DUMP_FILE_IP4_JSON_SMALL, 'w', encoding='utf-8') as f:
-            f.write(json_dumps(json_ip4_small))
-            del json_ip4_small
+        if JSON:
+            with open(DUMP_FILE_IP6_JSON_FULL, 'w', encoding='utf-8') as f:
+                f.write(json_dumps(json_ip6_full))
+                del json_ip6_full
 
-if IPv6:
-    if MMDB:
-        clean_file(DUMP_FILE_IP6_MMDB_FULL)
-        mmdb_ip6_full.to_db_file(str(DUMP_FILE_IP6_MMDB_FULL))
-        del mmdb_ip6_full
+            with open(DUMP_FILE_IP6_JSON_SMALL, 'w', encoding='utf-8') as f:
+                f.write(json_dumps(json_ip6_small))
+                del json_ip6_small
 
-        clean_file(DUMP_FILE_IP6_MMDB_SMALL)
-        mmdb_ip6_small.to_db_file(str(DUMP_FILE_IP6_MMDB_SMALL))
-        del mmdb_ip6_small
+    print('\n### WRITING BADGE ###')
+    badge = Badge('updated', datetime.now().strftime('%Y-%m-%d'), default_color='green')
+    badge.write_badge(str(OUT_DIR / 'updated.svg'), overwrite=True)
 
-    if JSON:
-        with open(DUMP_FILE_IP6_JSON_FULL, 'w', encoding='utf-8') as f:
-            f.write(json_dumps(json_ip6_full))
-            del json_ip6_full
+    print('\n### ZIPPING ###')
+    for _file in sorted(OUT_DIR.iterdir()):
+        if _file.is_file() and _file.suffix in ('.mmdb', '.json'):
+            with ZipFile(f'{_file}.zip', 'w', ZIP_DEFLATED) as _zip:
+                _zip.write(_file, arcname=_file.name)
 
-        with open(DUMP_FILE_IP6_JSON_SMALL, 'w', encoding='utf-8') as f:
-            f.write(json_dumps(json_ip6_small))
-            del json_ip6_small
-
-print('\n### WRITING BADGE ###')
-badge = Badge('updated', datetime.now().strftime('%Y-%m-%d'), default_color='green')
-badge.write_badge(str(OUT_DIR / 'updated.svg'), overwrite=True)
-
-print('\n### ZIPPING ###')
-for _file in sorted(OUT_DIR.iterdir()):
-    if _file.is_file() and _file.suffix in ('.mmdb', '.json'):
-        with ZipFile(f'{_file}.zip', 'w', ZIP_DEFLATED) as _zip:
-            _zip.write(_file, arcname=_file.name)
-
-print('\n### DONE ###')
+    print('\n### DONE ###')

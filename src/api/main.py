@@ -24,6 +24,8 @@ ASN_DB_FILE = {
 }
 ASN_JSON_FILE = BASE_DIR / 'asn_full.json'
 
+ASN_DATA = {}
+
 
 def _response_json(code: int, data: dict) -> Response:
     return app.response_class(
