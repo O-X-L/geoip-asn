@@ -11,12 +11,12 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     GEOIP_OUT_DIR=/var/local/geoip \
-    GEOIP_WORK_DIR=/var/cache/geoip-asn
+    GEOIP_WORK_DIR=/var/cache/geoip-asn \
+    PATH=/home/geoip/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 WORKDIR /app
 
 COPY requirements.txt /app/requirements.txt
-RUN pip install -r /app/requirements.txt
 
 COPY src/build.py /app/build.py
 
@@ -32,5 +32,7 @@ RUN useradd --create-home --shell /usr/sbin/nologin --uid $UID --user-group geoi
     && chmod 0777 "${GEOIP_OUT_DIR}" "${GEOIP_WORK_DIR}"
 
 USER geoip
+
+RUN pip install --user -r /app/requirements.txt
 
 ENTRYPOINT ["/usr/bin/tini", "--", "python3", "/app/build.py"]
