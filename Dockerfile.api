@@ -1,0 +1,37 @@
+# Runs the OXL GeoIP API (Flask + waitress) in a container.
+# See /workspace/infra/ansible/oxl-geoip-api.yml for the deployment.
+
+FROM python:3.13-slim
+
+ARG UID=1000
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    GEOIP_API_HOST=0.0.0.0 \
+    GEOIP_API_PORT=10000 \
+    PATH=/home/geoip/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+WORKDIR /app
+
+COPY src/api/requirements.txt /app/requirements.txt
+
+COPY src/api /app
+
+# tini as PID 1 so SIGTERM is forwarded to the API
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
+
+# unprivileged service user; the database files are mounted read-only at /var/local/geoip
+RUN useradd --create-home --shell /usr/sbin/nologin --uid $UID --user-group geoip \
+    && mkdir -p /var/local/geoip
+
+USER geoip
+
+RUN pip install --user -r /app/requirements.txt
+
+EXPOSE 10000
+
+ENTRYPOINT ["/usr/bin/tini", "--", "python3", "/app/main.py"]
